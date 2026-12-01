@@ -12,11 +12,10 @@
 
 ```bash
 uv sync
-# 学習済みチェックポイントを models/kcreg/ にコピーする（models/ は git 管理外）
-uv run python scripts/bundle_model.py --runs 'work/runs/cv/KCreg_f*_s*'
 ```
 
-- MediaPipe のモデル `models/face_landmarker.task` も必要です。
+- 学習済みの KCreg（`models/kcreg/`、8 本）と MediaPipe のモデル（`models/face_landmarker.task`）はリポジトリに含まれています。
+- 学習し直した重みに差し替えるときは、`uv run python scripts/bundle_model.py --runs 'work/runs/cv/<run>_f*_s*'` で `models/kcreg/` にコピーします。
 - 別の場所に置いたモデルを使うときは、環境変数 `NODDET_MODEL_DIR` か `--model-dir` で指定します。
 
 ### CLI

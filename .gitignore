@@ -220,6 +220,8 @@ __marimo__/
 .streamlit/secrets.toml
 
 # project
-models/
+models/*
+!models/kcreg/
+!models/face_landmarker.task
 work/
 third_party/
