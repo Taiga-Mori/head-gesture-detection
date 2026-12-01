@@ -1,0 +1,20 @@
+[project]
+name = "nod-detection"
+version = "0.1.0"
+description = "Head nod detection from head motion and optional speaker audio"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "av>=19.0.2",
+    "mediapipe>=1.2.0",
+    "moshi>=0.2.13",
+    "numpy>=2.2.6",
+    "onnxruntime>=1.31.1",
+    "opencv-python-headless>=5.0.0",
+    "pandas>=2.3.3",
+    "pyyaml>=6.0.3",
+    "scipy>=1.18.1",
+    "soundfile>=0.14.0",
+    "torch>=2.9.1",
+    "tqdm>=4.70.1",
+]
