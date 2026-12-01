@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>頷き検出</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1c2026; --muted: #5d6673; --line: #dde1e6;
+  --accent: #2f6fde; --accent-text: #ffffff; --seg: #e0782f; --seg-sel: #c0392b; --prob: #2f6fde33;
+  --prob-line: #2f6fde; --cursor: #c0392b; --ok: #2e8b57; --err: #c0392b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181d; --panel: #1e2228; --text: #e6e9ee; --muted: #9aa3af; --line: #313741;
+    --accent: #5b8ff0; --accent-text: #0e1116; --seg: #f0954f; --seg-sel: #ff6b5a; --prob: #5b8ff033;
+    --prob-line: #5b8ff0; --cursor: #ff6b5a; --ok: #4cc38a; --err: #ff6b5a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181d; --panel: #1e2228; --text: #e6e9ee; --muted: #9aa3af; --line: #313741;
+  --accent: #5b8ff0; --accent-text: #0e1116; --seg: #f0954f; --seg-sel: #ff6b5a; --prob: #5b8ff033;
+  --prob-line: #5b8ff0; --cursor: #ff6b5a; --ok: #4cc38a; --err: #ff6b5a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+header { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+  display: flex; align-items: baseline; gap: 16px; }
+header h1 { font-size: 17px; margin: 0; }
+header .sub { color: var(--muted); font-size: 12px; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+label { color: var(--muted); font-size: 12px; display: block; margin-bottom: 2px; }
+input[type=text], input[type=number], select { width: 100%; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+button, .btn { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg);
+  color: var(--text); font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.row > div { flex: 1 1 160px; }
+.muted { color: var(--muted); }
+.bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
+.bar > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.err { color: var(--err); }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+tr.job { cursor: pointer; } tr.job:hover { background: var(--bg); }
+.tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.tabs button.on { border-color: var(--accent); color: var(--accent); }
+#review { display: none; }
+.review-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 16px; }
+@media (max-width: 800px) { .review-grid { grid-template-columns: 1fr; } }
+video { width: 100%; max-height: 420px; background: #000; border-radius: 6px; }
+.people { display: grid; gap: 8px; }
+.person { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; align-items: center;
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.person img { width: 56px; height: 56px; border-radius: 4px; object-fit: cover; }
+.person .meta { font-size: 12px; color: var(--muted); }
+.sliders { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+.sliders input[type=range] { width: 100%; }
+#timeline-wrap { margin-top: 12px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
+canvas { display: block; }
+.zoom { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--muted); }
+#seglist { max-height: 260px; overflow-y: auto; margin-top: 12px; }
+#seglist tr { cursor: pointer; } #seglist tr:hover { background: var(--bg); }
+.downloads { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>頷き検出</h1>
+  <span class="sub" id="cfg">KCreg</span>
+</header>
+<main>
+  <section id="input">
+    <h2>動画を選ぶ</h2>
+    <div class="tabs">
+      <button id="tab-upload" class="on">アップロード</button>
+      <button id="tab-path">サーバー上のパス</button>
+    </div>
+    <div id="pane-upload">
+      <input type="file" id="file" accept="video/*">
+      <div class="hint">大きい動画はアップロードに時間がかかります。サーバー上にある動画は「サーバー上のパス」で指定してください。</div>
+    </div>
+    <div id="pane-path" style="display:none">
+      <input type="text" id="path" placeholder="/n/work6/.../video.mp4">
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div><label>最大人数</label><input type="number" id="num_faces" value="4" min="1" max="10"></div>
+      <div><label>最低出現時間（秒）</label><input type="number" id="min_track" value="2" min="0" step="0.5"></div>
+      <div><label>先頭から何秒だけ処理（空欄 = 全部）</label><input type="number" id="max_seconds" min="1" step="1"></div>
+      <div style="flex:0 0 auto"><button class="primary" id="run">検出する</button></div>
+    </div>
+    <div id="upload-status" class="hint"></div>
+  </section>
+
+  <section id="jobs">
+    <h2>ジョブ</h2>
+    <table><thead><tr><th>動画</th><th>作成</th><th>状態</th><th></th></tr></thead><tbody id="joblist"></tbody></table>
+  </section>
+
+  <section id="review">
+    <h2 id="review-title">結果</h2>
+    <div class="review-grid">
+      <div>
+        <video id="video" controls preload="metadata"></video>
+        <div class="hint" id="video-hint"></div>
+      </div>
+      <div>
+        <label>人物（チェックした人だけ出力。名前は CSV と eaf の層名になります）</label>
+        <div class="people" id="people"></div>
+      </div>
+    </div>
+    <div class="sliders">
+      <div><label>プリセット</label>
+        <select id="preset"><option value="detect">detect：頷きを多く拾う</option>
+          <option value="boundary">boundary：区間の境界を正確に</option></select></div>
+      <div><label>開始しきい値 on = <span id="on-v"></span></label><input type="range" id="on" min="0.05" max="0.95" step="0.05"></div>
+      <div><label>終了しきい値 off = <span id="off-v"></span></label><input type="range" id="off" min="0.05" max="0.95" step="0.05"></div>
+      <div><label>境界補正 alpha = <span id="alpha-v"></span></label><input type="range" id="alpha" min="0" max="1" step="0.25"></div>
+    </div>
+    <div class="hint">on を下げると頷きを多く拾い（誤検出も増える）、上げると確実なものだけになります。alpha = 1 で区間の境界をモデルが推定した開始・終了位置に合わせます。</div>
+    <div id="timeline-wrap"><canvas id="timeline"></canvas></div>
+    <div class="zoom">表示幅 <input type="range" id="zoom" min="10" max="600" value="120" step="10"> <span id="zoom-v"></span> 秒 ・ クリックでその位置へ移動 ・ 橙色の帯が検出区間、青線は頷き確率</div>
+    <div class="downloads">
+      <a class="btn primary" id="dl-csv">CSV をダウンロード</a>
+      <a class="btn primary" id="dl-eaf">eaf をダウンロード</a>
+      <span class="muted" id="count"></span>
+    </div>
+    <div id="seglist"><table><thead><tr><th>人物</th><th>開始</th><th>終了</th><th>長さ</th><th>スコア</th></tr></thead><tbody id="segs"></tbody></table></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let cfg = null, job = null, data = null, poll = null, mode = "upload";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const fmt = t => { const m = Math.floor(t / 60), s = t - 60 * m; return `${m}:${s.toFixed(2).padStart(5, "0")}`; };
+const api = async (url, opts) => { const r = await fetch(url, opts); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+$("tab-upload").onclick = () => { mode = "upload"; $("tab-upload").classList.add("on"); $("tab-path").classList.remove("on");
+  $("pane-upload").style.display = ""; $("pane-path").style.display = "none"; };
+$("tab-path").onclick = () => { mode = "path"; $("tab-path").classList.add("on"); $("tab-upload").classList.remove("on");
+  $("pane-path").style.display = ""; $("pane-upload").style.display = "none"; };
+
+function upload(file) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/upload?name=" + encodeURIComponent(file.name));
+    x.upload.onprogress = e => { if (e.lengthComputable) $("upload-status").textContent = `アップロード中 ${(100 * e.loaded / e.total).toFixed(0)}%`; };
+    x.onload = () => x.status === 200 ? resolve(JSON.parse(x.responseText).path) : reject(new Error(x.responseText));
+    x.onerror = () => reject(new Error("アップロードに失敗しました"));
+    x.send(file);
+  });
+}
+
+$("run").onclick = async () => {
+  $("run").disabled = true;
+  try {
+    let video;
+    if (mode === "upload") {
+      const f = $("file").files[0];
+      if (!f) throw new Error("動画を選んでください");
+      video = await upload(f);
+    } else {
+      video = $("path").value.trim();
+      if (!video) throw new Error("パスを入力してください");
+    }
+    const opts = { num_faces: +$("num_faces").value, min_track_sec: +$("min_track").value,
+      max_seconds: $("max_seconds").value ? +$("max_seconds").value : null };
+    const j = await api("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ video, opts }) });
+    $("upload-status").textContent = "ジョブを登録しました";
+    await refreshJobs();
+    openJob(j.id);
+  } catch (e) { $("upload-status").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  $("run").disabled = false;
+};
+
+const STATE = { queued: "待機中", running: "処理中", done: "完了", error: "エラー" };
+const STAGE = { "queued": "待機中", "loading the model": "モデル読み込み", "finding people": "人物を検出",
+  "extracting features": "特徴量を抽出", "running the model": "頷きを推定", "done": "完了" };
+
+async function refreshJobs() {
+  const jobs = await api("/api/jobs");
+  $("joblist").innerHTML = "";
+  for (const j of jobs) {
+    const tr = document.createElement("tr");
+    tr.className = "job";
+    const st = j.state === "running" ? `${STAGE[j.stage] || j.stage} ${(100 * j.progress).toFixed(0)}%` :
+      j.state === "error" ? `<span class="err">エラー</span>` : STATE[j.state];
+    tr.innerHTML = `<td>${esc(j.name)}</td><td class="muted">${j.created}</td><td>${st}</td><td><button data-del="${j.id}">削除</button></td>`;
+    tr.onclick = e => { if (e.target.dataset.del) return; openJob(j.id); };
+    tr.querySelector("button").onclick = async e => { e.stopPropagation();
+      if (!confirm(`${j.name} のジョブを削除しますか？`)) return;
+      try { await api(`/api/jobs/${j.id}`, { method: "DELETE" }); if (job && job.id === j.id) { job = null; $("review").style.display = "none"; } refreshJobs(); }
+      catch (err) { alert(err.message); } };
+    $("joblist").appendChild(tr);
+  }
+  if (jobs.some(j => j.state === "queued" || j.state === "running")) { clearTimeout(poll); poll = setTimeout(watch, 2000); }
+}
+
+async function watch() {
+  await refreshJobs();
+  if (job && job.state !== "done") openJob(job.id);
+}
+
+async function openJob(id) {
+  job = await api(`/api/jobs/${id}/status`);
+  history.replaceState(null, "", "#job=" + id);
+  $("review").style.display = "block";
+  $("review-title").textContent = `結果：${job.name}`;
+  if (job.state !== "done") {
+    $("people").innerHTML = job.state === "error" ? `<div class="err">${esc(job.error)}</div>` :
+      `<div>${STAGE[job.stage] || job.stage}</div><div class="bar"><div style="width:${100 * job.progress}%"></div></div>`;
+    $("segs").innerHTML = ""; data = null; draw();
+    return;
+  }
+  if ($("video").dataset.job !== id) {
+    $("video").src = `/api/jobs/${id}/video`; $("video").dataset.job = id;
+    $("video").onerror = () => { $("video-hint").textContent = "この動画形式はブラウザで再生できません（検出結果と出力は使えます）。H.264 の mp4 に変換すると再生できます。"; };
+    $("video-hint").textContent = "";
+  }
+  $("people").innerHTML = "";
+  job.people.forEach((p, i) => {
+    const d = document.createElement("div");
+    d.className = "person";
+    d.innerHTML = `<img src="/api/jobs/${id}/thumb/${i}" alt="P${i}">
+      <div><input type="text" value="${esc(p.name || "P" + i)}" data-i="${i}" class="pname">
+      <div class="meta">P${i} ・ 顔検出 ${(100 * (p.face_found || 0)).toFixed(0)}% ・ <span id="n${i}"></span></div></div>
+      <input type="checkbox" checked data-i="${i}" class="psel" title="出力に含める">`;
+    $("people").appendChild(d);
+  });
+  document.querySelectorAll(".pname, .psel").forEach(el => el.oninput = () => { links(); listSegs(); draw(); });
+  setPreset($("preset").value);
+}
+
+function params() { return { on: +$("on").value, off: +$("off").value, alpha: +$("alpha").value }; }
+function setPreset(name) {
+  const p = cfg.presets[name];
+  $("on").value = p.on; $("off").value = p.off; $("alpha").value = p.alpha;
+  update();
+}
+$("preset").onchange = () => setPreset($("preset").value);
+["on", "off", "alpha"].forEach(k => $(k).oninput = () => { if (k === "on" && +$("off").value > +$("on").value) $("off").value = $("on").value; update(); });
+
+let pending = null;
+async function update() {
+  for (const k of ["on", "off", "alpha"]) $(k + "-v").textContent = (+$(k).value).toFixed(2);
+  if (!job || job.state !== "done") return;
+  const p = params(), id = job.id;
+  clearTimeout(pending);
+  pending = setTimeout(async () => {
+    data = await api(`/api/jobs/${id}/segments?on=${p.on}&off=${p.off}&alpha=${p.alpha}`);
+    links(); listSegs(); draw();
+  }, 120);
+}
+
+function selected() { return [...document.querySelectorAll(".psel")].filter(c => c.checked).map(c => +c.dataset.i); }
+function names() { return [...document.querySelectorAll(".pname")].map(e => e.value.replace(/\t/g, " ") || "P" + e.dataset.i); }
+
+function links() {
+  if (!job || !data) return;
+  const p = params();
+  const q = `on=${p.on}&off=${p.off}&alpha=${p.alpha}&persons=${selected().join(",")}&names=${encodeURIComponent(names().join("\t"))}`;
+  $("dl-csv").href = `/api/jobs/${job.id}/csv?${q}`;
+  $("dl-eaf").href = `/api/jobs/${job.id}/eaf?${q}`;
+  const sel = selected();
+  const n = data.people.reduce((a, pp, i) => a + (sel.includes(i) ? pp.segments.length : 0), 0);
+  $("count").textContent = `出力される頷き ${n} 件`;
+  data.people.forEach((pp, i) => { const el = $("n" + i); if (el) el.textContent = `${pp.segments.length} 件`; });
+}
+
+function listSegs() {
+  if (!data) return;
+  const nm = names(), sel = selected(), rows = [];
+  data.people.forEach((pp, i) => { if (sel.includes(i)) pp.segments.forEach(s => rows.push([i, ...s])); });
+  rows.sort((a, b) => a[1] - b[1]);
+  $("segs").innerHTML = rows.map(r => `<tr data-t="${r[1]}"><td>${esc(nm[r[0]])}</td><td>${fmt(r[1])}</td><td>${fmt(r[2])}</td>` +
+    `<td>${(r[2] - r[1]).toFixed(2)}</td><td>${r[3].toFixed(2)}</td></tr>`).join("");
+  $("segs").querySelectorAll("tr").forEach(tr => tr.onclick = () => { const v = $("video"); v.currentTime = Math.max(0, +tr.dataset.t - 1); v.play(); });
+}
+
+// ---- timeline ----
+const ROW = 46, LABEL = 70;
+function view() {
+  const v = $("video"), span = +$("zoom").value, dur = data ? data.people[0].prob.length / data.fps : 0;
+  const t = v.currentTime || 0;
+  let t0 = Math.max(0, t - span * 0.3);
+  if (t0 + span > dur) t0 = Math.max(0, dur - span);
+  return { t0, span, dur };
+}
+function draw() {
+  const c = $("timeline"), wrap = $("timeline-wrap");
+  const W = wrap.clientWidth, n = data ? data.people.length : 0, H = Math.max(1, n) * ROW + 18;
+  const dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr; c.style.width = W + "px"; c.style.height = H + "px";
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  g.fillStyle = css("--panel"); g.fillRect(0, 0, W, H);
+  $("zoom-v").textContent = $("zoom").value;
+  if (!data) return;
+  const { t0, span } = view(), x = t => LABEL + (t - t0) / span * (W - LABEL), nm = names(), sel = selected();
+  g.font = "12px system-ui, sans-serif";
+  // time axis
+  g.fillStyle = css("--muted"); g.strokeStyle = css("--line");
+  const step = span > 300 ? 60 : span > 120 ? 30 : span > 40 ? 10 : 5;
+  for (let t = Math.ceil(t0 / step) * step; t <= t0 + span; t += step) {
+    g.beginPath(); g.moveTo(x(t), 0); g.lineTo(x(t), H - 16); g.stroke();
+    g.fillText(fmt(t).replace(/\.\d+$/, ""), x(t) + 2, H - 4);
+  }
+  data.people.forEach((pp, i) => {
+    const y0 = i * ROW + 4, h = ROW - 10;
+    g.globalAlpha = sel.includes(i) ? 1 : 0.35;
+    g.fillStyle = css("--text"); g.fillText(nm[i], 6, y0 + h / 2 + 4);
+    for (const [s, e] of pp.segments) {
+      if (e < t0 || s > t0 + span) continue;
+      g.fillStyle = css("--seg"); g.fillRect(x(s), y0, Math.max(2, x(e) - x(s)), h);
+    }
+    const f0 = Math.max(0, Math.floor(t0 * data.fps)), f1 = Math.min(pp.prob.length, Math.ceil((t0 + span) * data.fps));
+    g.strokeStyle = css("--prob-line"); g.lineWidth = 1.2; g.beginPath();
+    for (let f = f0; f < f1; f++) { const X = x(f / data.fps), Y = y0 + h - pp.prob[f] * h; f === f0 ? g.moveTo(X, Y) : g.lineTo(X, Y); }
+    g.stroke();
+    g.strokeStyle = css("--line"); g.setLineDash([3, 3]);
+    g.beginPath(); g.moveTo(LABEL, y0 + h - data.params.on * h); g.lineTo(W, y0 + h - data.params.on * h); g.stroke();
+    g.setLineDash([]); g.globalAlpha = 1;
+  });
+  const t = $("video").currentTime || 0;
+  g.strokeStyle = css("--cursor"); g.lineWidth = 2; g.beginPath(); g.moveTo(x(t), 0); g.lineTo(x(t), H - 16); g.stroke();
+}
+$("timeline").onclick = e => {
+  if (!data) return;
+  const r = $("timeline").getBoundingClientRect(), { t0, span } = view();
+  const t = t0 + (e.clientX - r.left - LABEL) / (r.width - LABEL) * span;
+  if (t >= 0) $("video").currentTime = t;
+};
+$("zoom").oninput = draw;
+$("video").ontimeupdate = draw;
+window.onresize = draw;
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+(function tick() { if (!$("video").paused) draw(); requestAnimationFrame(tick); })();
+
+(async () => {
+  cfg = await api("/api/config");
+  $("cfg").textContent = `モデル KCreg（${cfg.n_models} 本のアンサンブル）・ 推論 ${cfg.device}`;
+  for (const k of ["on", "off", "alpha"]) $(k).value = cfg.presets.detect[k];
+  update();
+  await refreshJobs();
+  const m = location.hash.match(/job=([0-9a-f]{12})/);
+  if (m) openJob(m[1]);
+})();
+</script>
+</body>
+</html>
